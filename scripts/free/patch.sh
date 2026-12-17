@@ -16,9 +16,12 @@
 #   4. UpdaterViewModel.swift   "Check for Updates" opens the VoiceInk-Free Releases page instead of Sparkle.
 #   5. Fresh-install defaults   scripts/free/FreeDefaultsPreset.swift is copied into the app sources;
 #                               VoiceInk.swift calls it at launch and when the main window appears;
-#                               onboarding keeps the seeded Left Option shortcut instead of clearing it,
-#                               downloads Parakeet Ultra instead of Parakeet V3 together with VoiceInk
-#                               Refine (shown on the model step, Continue waits for both).
+#                               onboarding keeps the seeded Left Option shortcut instead of clearing it
+#                               and downloads VoiceInk Refine Mini together with upstream's default
+#                               Parakeet Ultra (shown on the model step, Continue waits for both).
+#
+# The patches match upstream v2.30 and later. To rebuild an older tag, use scripts/free
+# from a commit made for that version.
 #
 # Environment overrides:
 #   FREE_FEED_URL       Sparkle feed, only used if the user turns automatic checks on
@@ -39,11 +42,12 @@ UPDATER_VM="VoiceInk/App/Updates/UpdaterViewModel.swift"
 APP_ENTRY="VoiceInk/App/VoiceInk.swift"
 ONBOARDING_STEPS="VoiceInk/Features/Onboarding/Models/OnboardingExperienceModels.swift"
 ONBOARDING_COORDINATOR="VoiceInk/Features/Onboarding/State/OnboardingCoordinator.swift"
+STARTER_MODES="VoiceInk/Features/Modes/Templates/StarterModeFactory.swift"
 ONBOARDING_FLOW="VoiceInk/Features/Onboarding/State/OnboardingFlowController.swift"
 ONBOARDING_SETUP_CARD="VoiceInk/Features/Onboarding/Components/OnboardingTranscriptionSetupCard.swift"
 ONBOARDING_MODEL_SCREEN="VoiceInk/Features/Onboarding/Views/OnboardingModelScreen.swift"
 PATCHED_FILES=("$INFO_PLIST" "$APP_DEFAULTS" "$LOCAL_XCCONFIG" "$UPDATER_VM" "$APP_ENTRY" "$ONBOARDING_STEPS"
-    "$ONBOARDING_COORDINATOR" "$ONBOARDING_FLOW" "$ONBOARDING_SETUP_CARD" "$ONBOARDING_MODEL_SCREEN")
+    "$ONBOARDING_FLOW" "$ONBOARDING_SETUP_CARD" "$ONBOARDING_MODEL_SCREEN")
 PRESET_SRC="scripts/free/FreeDefaultsPreset.swift"
 PRESET_DST="VoiceInk/App/Configuration/FreeDefaultsPreset.swift"
 PRESET_MARKER="VoiceInkFree.defaultsPresetPending"
@@ -52,7 +56,7 @@ log() { printf '[patch] %s\n' "$*"; }
 fail() { printf '[patch] error: %s\n' "$*" >&2; exit 1; }
 
 usage() {
-    sed -n '2,25p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
+    sed -n '2,29p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
     exit 2
 }
 
@@ -120,10 +124,12 @@ import SwiftUI/' \
         || fail "dictation step clearsOnIntro not found once in $ONBOARDING_STEPS (upstream changed?)"
     sed -i '' 's/^                clearsOnIntro: true$/                clearsOnIntro: false \/\/ VoiceInk-Free: keep the seeded shortcut/' "$steps"
 
-    local coordinator="$REPO_ROOT/$ONBOARDING_COORDINATOR"
-    [[ "$(grep -c '^            .first { $0.name == "parakeet-tdt-0.6b-v3" }$' "$coordinator")" == 1 ]] \
-        || fail "onboarding transcription model not found once in $ONBOARDING_COORDINATOR (upstream changed?)"
-    sed -i '' 's/^            .first { $0.name == "parakeet-tdt-0.6b-v3" }$/            .first { $0.name == FreeDefaultsPreset.transcriptionModelName } \/\/ VoiceInk-Free/' "$coordinator"
+    # Not patched: upstream onboarding already downloads Parakeet Ultra. Make sure it still does,
+    # otherwise the preset modes would use a model that onboarding never fetched.
+    grep -qF '.first { $0.name == StarterModeFactory.defaultTranscriptionModelName }' "$REPO_ROOT/$ONBOARDING_COORDINATOR" \
+        || fail "onboarding transcription model lookup not found in $ONBOARDING_COORDINATOR (older than v2.30, or upstream changed?)"
+    grep -qF 'static let defaultTranscriptionModelName = "parakeet-ultra"' "$REPO_ROOT/$STARTER_MODES" \
+        || fail "default transcription model in $STARTER_MODES is not parakeet-ultra (upstream changed?)"
 
     local flow="$REPO_ROOT/$ONBOARDING_FLOW"
     [[ "$(grep -c '^        modelManager.startDownload(model)$' "$flow")" == 1 ]] \
@@ -163,8 +169,8 @@ import SwiftUI/' \
         || fail "Continue condition not found once in $ONBOARDING_MODEL_SCREEN (upstream changed?)"
     sed -i '' \
         -e 's/^struct OnboardingModelScreen: View {$/&\
-    @ObservedObject var freeRefine = VoiceInkRefineService.shared \/\/ VoiceInk-Free/' \
-        -e 's/^                isPrimaryEnabled: isSetupReady \&\& !(setupKind == .local \&\& isLocalDownloading),$/                isPrimaryEnabled: isSetupReady \&\& !(setupKind == .local \&\& isLocalDownloading) \&\& !freeRefine.isDownloading, \/\/ VoiceInk-Free/' \
+    @ObservedObject var freeRefine = FreeDefaultsPreset.refineService \/\/ VoiceInk-Free/' \
+        -e 's/^                isPrimaryEnabled: isSetupReady \&\& !(setupKind == .local \&\& isLocalDownloading),$/                isPrimaryEnabled: isSetupReady \&\& !(setupKind == .local \&\& isLocalDownloading) \&\& !(setupKind == .local \&\& freeRefine.isDownloading), \/\/ VoiceInk-Free/' \
         "$model_screen"
     grep -q 'freeRefine.isDownloading' "$model_screen" || fail "could not patch Continue in $ONBOARDING_MODEL_SCREEN"
 }

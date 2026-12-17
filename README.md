@@ -44,6 +44,7 @@ The source code is the original. The changes are applied only at build time by [
 
 - **Automatic update checks are off.** **Check for Updates** opens the Releases page of this repository. The Sparkle update feed points to an empty [`appcast-free.xml`](appcast-free.xml), so the app never offers to install the official paid build.
 - **Announcements are off by default.** You can turn them on in Settings → General → Show Announcements.
+- **Defaults for a fresh install.** Left Option starts recording, onboarding also downloads VoiceInk Refine Mini, and the Dictation, Enhancement and Email modes run on local models (Russian by default, auto-detect in Email). You can change all of this in the app. Existing settings are not touched.
 - **No license needed.** The app is built with `LOCAL_BUILD`, the original's own flag for builds from source.
 - **No iCloud sync for the dictionary** (also turned off by `LOCAL_BUILD`).
 - **Apple Silicon (arm64) only.**
