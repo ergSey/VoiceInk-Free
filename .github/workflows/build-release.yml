@@ -6,6 +6,11 @@
 # for the build and restores them afterwards). The upstream tag is pushed here
 # too, so the release's "Source code" archives match the build.
 #
+# Main sync: runs on main also merge the latest upstream tag into main with
+# scripts/free/merge-upstream.sh, so main shows upstream's history. The build
+# does not depend on it. A conflict outside this fork's own files, or workflow
+# files coming from upstream, stop the sync: then merge that tag by hand.
+#
 # Releases are created as drafts by default. Scheduled runs publish them right
 # away only when the repository variable PUBLISH_RELEASES is "true".
 #
@@ -14,7 +19,7 @@
 # notes in place. The release keeps its tag, title and draft/published state.
 #
 # Keepalive: GitHub disables scheduled workflows in a public repository after
-# 60 days without repository activity, and this workflow makes no commits.
+# 60 days without repository activity, and only main sync makes commits.
 # Every run re-enables itself through the REST API (no dummy commits). If it
 # still gets disabled, re-enable it with `gh workflow enable build-release.yml`.
 
@@ -144,6 +149,47 @@ jobs:
               "git fetch upstream tag $TAG && git push origin $TAG), then re-run this workflow."
             exit 1
           fi
+
+  sync-main:
+    name: Merge upstream tag into main
+    needs: check
+    if: github.ref == 'refs/heads/main' && needs.check.outputs.latest == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      TAG: ${{ needs.check.outputs.tag }}
+    steps:
+      - name: Check out main
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - name: Merge upstream tag
+        id: merge
+        run: |
+          set -euo pipefail
+          git fetch --no-tags "$UPSTREAM_URL" "+refs/tags/$TAG:refs/tags/$TAG"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898828+github-actions[bot]@users.noreply.github.com"
+          before="$(git rev-parse HEAD)"
+          if ! scripts/free/merge-upstream.sh "$TAG"; then
+            echo "::error::Cannot merge upstream $TAG into main automatically, see the log above." \
+              "Merge it by hand: git fetch upstream tag $TAG && git merge --no-ff $TAG, then push main."
+            exit 1
+          fi
+          echo "changed=$([[ "$(git rev-parse HEAD)" != "$before" ]] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+
+      - name: Push main
+        if: steps.merge.outputs.changed == 'true'
+        run: |
+          set -euo pipefail
+          if ! git push origin HEAD:refs/heads/main; then
+            echo "::error::Cannot push main. If main moved meanwhile, re-run this workflow. If GitHub push protection" \
+              "blocked a secret in upstream history, allow it via the link in the log above and re-run."
+            exit 1
+          fi
+          echo "::notice::Merged upstream $TAG into main ($(git rev-parse --short HEAD))"
 
   build:
     name: Build DMG and release
