@@ -12,9 +12,9 @@ import SwiftUI
 //   needs exactly these two models.
 // - Once, after onboarding finishes: Dictation, Enhancement and Email modes with local models only
 //   (Parakeet Ultra transcription, VoiceInk Refine Mini enhancement), Russian for Dictation and
-//   Enhancement, auto-detect for Email, Enhancement as the default mode.
-// - Cloud transcription chosen during onboarding is kept, and Dictation is the default mode when
-//   VoiceInk Refine Mini was not downloaded (canceled, failed or skipped).
+//   Enhancement, auto-detect for Email, Dictation as the default mode. Refine Mini does not support
+//   Russian and can change spoken numbers, so Enhancement is only used when picked explicitly.
+// - Cloud transcription chosen during onboarding is kept.
 //
 // Existing installs (any onboarding or mode data already stored) are never touched.
 enum FreeDefaultsPreset {
@@ -106,9 +106,8 @@ enum FreeDefaultsPreset {
             ShortcutStore.removeShortcutStorage(for: .mode(id))
         }
 
-        let defaultId = refineService.isAvailableInModes ? enhancementId : dictationId
-        manager.setAsDefault(configId: defaultId)
-        manager.setActiveConfiguration(manager.getConfiguration(with: defaultId))
+        manager.setAsDefault(configId: dictationId)
+        manager.setActiveConfiguration(manager.getConfiguration(with: dictationId))
     }
 }
 
