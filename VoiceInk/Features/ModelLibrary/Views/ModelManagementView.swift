@@ -463,11 +463,21 @@ struct ModelManagementView: View {
             isSelected: isSelected,
             onOpen: { activePanel = .localModel(name: model.name) }
         ) {
-            localStatus(
-                controller.state(for: model),
-                download: { controller.download(model) },
-                cancel: { controller.cancelDownload(model) }
-            )
+            if let upgradable = model as? TranscribeCppModel,
+                controller.state(for: model) == .downloaded,
+                controller.transcribeCppModelManager.metalUpgrade(for: upgradable) != nil
+            {
+                CatalogRowButton(title: "Upgrade") {
+                    controller.transcribeCppModelManager.startMetalUpgrade(upgradable)
+                }
+                .help("A faster engine for this model runs on your Mac's GPU")
+            } else {
+                localStatus(
+                    controller.state(for: model),
+                    download: { controller.download(model) },
+                    cancel: { controller.cancelDownload(model) }
+                )
+            }
         }
     }
 
@@ -479,17 +489,22 @@ struct ModelManagementView: View {
             title: model.displayName,
             subtitle: model.isRecommended
                 ? String(localized: "VoiceInk · Turns raw dictation into clean text")
-                : String(localized: "VoiceInk · The first Refine model, replaced by Mini"),
+                : String(localized: "VoiceInk · Best quality, for Macs with 16 GB or more"),
             isRecommended: model.isRecommended,
             size: LocalModelSpecs.refine(model).sizeText,
             isSelected: isSelected,
             onOpen: { activePanel = .refine(model) }
         ) {
-            localStatus(
-                controller.refineState(for: model),
-                download: { service.startDownload() },
-                cancel: { service.cancelDownload() }
-            )
+            if service.canUpgrade, controller.refineState(for: model) == .downloaded {
+                CatalogRowButton(title: "Upgrade") { service.startDownload() }
+                    .help("A newer version of this model is available")
+            } else {
+                localStatus(
+                    controller.refineState(for: model),
+                    download: { service.startDownload() },
+                    cancel: { service.cancelDownload() }
+                )
+            }
         }
     }
 
