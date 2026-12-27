@@ -22,6 +22,12 @@
 #                               the model step, Continue waits for both).
 #   7. GigaAM Multilingual      onboarding downloads it instead of Parakeet Ultra, and it takes
 #                               Parakeet Ultra's place in the recommended models.
+#   8. Recording tail           the microphone stays open 300 ms after a dictation is stopped.
+#   9. Bluetooth microphones    recording shows as started only once the headphones deliver sound.
+#  10. Word replacements        also run on the AI enhancement result, except rules that would change replaced text.
+#  11. Russian cleanup          drops «э-э», drawn-out endings and restarts (scripts/free/FreeRussianCleanup.swift).
+#
+# Patches 8-10 use scripts/free/FreeDictationTweaks.swift.
 #
 # The patches match upstream v2.30 and later. To rebuild an older tag, use scripts/free
 # from a commit made for that version.
@@ -54,24 +60,39 @@ ONBOARDING_VIEW="VoiceInk/Features/Onboarding/Views/OnboardingView.swift"
 ONBOARDING_DOWNLOAD_CARD="VoiceInk/Features/Onboarding/Components/TranscriptionModelDownloadCard.swift"
 MODEL_CATALOG="VoiceInk/Features/ModelLibrary/State/ModelCatalog.swift"
 MODEL_REGISTRY="VoiceInk/Features/ModelLibrary/Models/TranscriptionModelRegistry.swift"
+VOICEINK_ENGINE="VoiceInk/Features/Recording/Workflows/VoiceInkEngine.swift"
+AI_ENHANCEMENT="VoiceInk/Features/Enhancement/Workflows/AIEnhancementService.swift"
+WORD_REPLACEMENT="VoiceInk/Features/Dictionary/Workflows/WordReplacementService.swift"
+FILLER_WORDS="VoiceInk/Features/Enhancement/State/FillerWordManager.swift"
+OUTPUT_FILTER="VoiceInk/Features/Recording/Processing/TranscriptionOutputFilter.swift"
 # Onboarding files typed for FluidAudio (Parakeet) models, switched to transcribe.cpp (GigaAM) ones.
 ONBOARDING_MODEL_FILES=("$ONBOARDING_COORDINATOR" "$ONBOARDING_FLOW" "$ONBOARDING_VIEW"
     "$ONBOARDING_MODEL_SCREEN" "$ONBOARDING_SETUP_CARD" "$ONBOARDING_DOWNLOAD_CARD")
 PATCHED_FILES=("$INFO_PLIST" "$APP_DEFAULTS" "$LOCAL_XCCONFIG" "$UPDATER_VM" "$APP_ENTRY" "$ONBOARDING_STEPS"
-    "$ONBOARDING_STEP_TEXTS" "$STARTER_MODES" "$MODEL_CATALOG" "${ONBOARDING_MODEL_FILES[@]}")
+    "$ONBOARDING_STEP_TEXTS" "$STARTER_MODES" "$MODEL_CATALOG" "${ONBOARDING_MODEL_FILES[@]}"
+    "$VOICEINK_ENGINE" "$AI_ENHANCEMENT" "$WORD_REPLACEMENT" "$FILLER_WORDS" "$OUTPUT_FILTER")
 TRANSCRIPTION_MODEL="gigaam-multilingual-v2"
 PRESET_SRC="scripts/free/FreeDefaultsPreset.swift"
 PRESET_DST="VoiceInk/App/Configuration/FreeDefaultsPreset.swift"
+# Other files added to the app sources: "source|destination".
+ADDED_SOURCES=(
+    "scripts/free/FreeDictationTweaks.swift|VoiceInk/Features/Recording/Workflows/FreeDictationTweaks.swift"
+    "scripts/free/FreeRussianCleanup.swift|VoiceInk/Features/Recording/Processing/FreeRussianCleanup.swift"
+)
 PRESET_MARKER="VoiceInkFree.defaultsPresetPending"
 # Texts that only the patched onboarding has; verify looks for them in the binary.
 GIGAAM_MARKER="GigaAM Multilingual is not available."
 REFINE_MARKER="Local AI enhancement for the Enhancement and Email modes."
+TAIL_MARKER="VoiceInkFree.recordingTailMilliseconds"
+BLUETOOTH_MARKER="VoiceInkFree.waitForBluetoothMicrophone"
+# From the restart pattern in FreeRussianCleanup.swift.
+RUSSIAN_MARKER="хромосом"
 
 log() { printf '[patch] %s\n' "$*"; }
 fail() { printf '[patch] error: %s\n' "$*" >&2; exit 1; }
 
 usage() {
-    sed -n '2,32p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
+    sed -n '2,38p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
     exit 2
 }
 
@@ -85,11 +106,15 @@ backup() {
         cp -p "$REPO_ROOT/$f" "$backup_dir/$f"
     done
     [[ ! -e "$REPO_ROOT/$PRESET_DST" ]] || fail "$PRESET_DST already exists (upstream added it?)"
+    for f in "${ADDED_SOURCES[@]}"; do
+        [[ -f "$REPO_ROOT/${f%%|*}" ]] || fail "missing ${f%%|*}"
+        [[ ! -e "$REPO_ROOT/${f#*|}" ]] || fail "${f#*|} already exists (upstream added it?)"
+    done
     touch "$backup_dir/.complete"
 }
 
 apply_patches() {
-    local backup_dir="$1"
+    local backup_dir="$1" f
     backup "$backup_dir"
 
     local plist="$REPO_ROOT/$INFO_PLIST"
@@ -144,6 +169,12 @@ import SwiftUI/' \
 
     patch_refine_download
     patch_transcription_model
+    for f in "${ADDED_SOURCES[@]}"; do
+        cp "$REPO_ROOT/${f%%|*}" "$REPO_ROOT/${f#*|}"
+    done
+    patch_recording
+    patch_enhanced_replacements
+    patch_russian_cleanup
 }
 
 # Replaces the exact line $2 with $3 in file $1; fails unless it occurs exactly once.
@@ -241,13 +272,66 @@ patch_transcription_model() {
         '            metadataPill("21 languages") // VoiceInk-Free'
 }
 
+patch_recording() {
+    log "recording: 300 ms tail after stop, wait for Bluetooth microphones"
+    # A canceled dictation can be replaced by a new recording during the tail: never stop that one.
+    replace_line "$VOICEINK_ENGINE" \
+        '            await recorder.stopRecording()' \
+        '            await FreeDictationTweaks.waitForRecordingTail { recordedFile == audioURL && !shouldCancelRecording } // VoiceInk-Free
+            if recordedFile == audioURL { await recorder.stopRecording() } // VoiceInk-Free'
+    replace_line "$VOICEINK_ENGINE" \
+        '                            try await self.recorder.startRecording(toOutputFile: permanentURL)' \
+        '                            try await self.recorder.startRecording(toOutputFile: permanentURL)
+                            await self.recorder.waitForBluetoothMicrophone { // VoiceInk-Free
+                                self.activeRecordingStartID == startID && !self.shouldCancelRecording
+                                    && self.recorderUIManager?.isRecorderPanelVisible == true
+                            }'
+}
+
+patch_enhanced_replacements() {
+    log "word replacements: also after AI enhancement"
+    replace_line "$AI_ENHANCEMENT" \
+        '                text: requestResult.text,' \
+        '                text: WordReplacementService.shared.applyReplacements(to: requestResult.text, using: modelContext, onlyRepeatable: true), // VoiceInk-Free'
+    replace_line "$WORD_REPLACEMENT" \
+        '    func applyReplacements(to text: String, using context: ModelContext) -> String {' \
+        '    func applyReplacements(to text: String, using context: ModelContext, onlyRepeatable: Bool = false) -> String { // VoiceInk-Free'
+    replace_line "$WORD_REPLACEMENT" \
+        '        for rule in rules {' \
+        '        let results = onlyRepeatable ? rules.map(\.replacement).joined(separator: "\n") : "" // VoiceInk-Free
+        for rule in rules where !onlyRepeatable || FreeDictationTweaks.keepsResults(results, of: modifiedText, original: rule.original, replacement: rule.replacement, regex: rule.regex) { // VoiceInk-Free'
+}
+
+patch_russian_cleanup() {
+    log "transcripts: Russian fillers, drawn-out endings and restarts"
+    replace_line "$FILLER_WORDS" \
+        '    static let defaultFillerWords = [' \
+        '    static let defaultFillerWords = FreeRussianCleanup.fillers + [ // VoiceInk-Free'
+    replace_line "$OUTPUT_FILTER" \
+        '            guard let regex = try? NSRegularExpression(pattern: "\\b\(phrase)\\b", options: .caseInsensitive) else { continue }' \
+        '            guard let regex = try? NSRegularExpression(pattern: FreeRussianCleanup.fillerPattern(phrase, for: filler), options: .caseInsensitive) else { continue } // VoiceInk-Free'
+    replace_line "$OUTPUT_FILTER" \
+        '        guard removed.contains(true) else { return text }' \
+        '        let freeCuts = FreeRussianCleanup.mark( // VoiceInk-Free
+            in: text, characters: characters, protected: protected, offsets: offsets, fillers: fillers, removed: &removed)
+        guard removed.contains(true) || !freeCuts.isEmpty else { return text }'
+    replace_line "$OUTPUT_FILTER" \
+        '            guard removed[index] else {' \
+        '            if freeCuts.contains(index) { index += 1; continue } // VoiceInk-Free
+            guard removed[index] else {'
+}
+
 restore_patches() {
     local backup_dir="$1" f
     [[ -e "$backup_dir/.complete" ]] || { log "nothing to restore in $backup_dir"; return 0; }
     for f in "${PATCHED_FILES[@]}"; do
         cp -p "$backup_dir/$f" "$REPO_ROOT/$f"
+        rm -f "$REPO_ROOT/$f.free"
     done
     rm -f "$REPO_ROOT/$PRESET_DST"
+    for f in "${ADDED_SOURCES[@]}"; do
+        rm -f "$REPO_ROOT/${f#*|}"
+    done
     rm -rf "$backup_dir"
     log "original files restored"
 }
@@ -275,11 +359,17 @@ verify_app() {
     grep -aqF "$REFINE_MARKER" "$app/Contents/MacOS/VoiceInk" \
         || fail "Refine Mini card not found in the binary, onboarding download patch missing"
 
+    for value in "$TAIL_MARKER" "$BLUETOOTH_MARKER" "$RUSSIAN_MARKER"; do
+        # In a UTF-8 locale grep does not find Cyrillic text next to the NUL bytes of a binary.
+        LC_ALL=C grep -aqF "$value" "$app/Contents/MacOS/VoiceInk" \
+            || fail "'$value' not found in the binary, a dictation patch is missing"
+    done
+
     archs="$(lipo -archs "$app/Contents/MacOS/VoiceInk")"
     [[ "$archs" == "arm64" ]] || fail "binary architectures are '$archs', expected arm64"
 
     codesign --verify --deep --strict "$app" || fail "code signature is invalid"
-    log "verified: automatic checks off, feed $FREE_FEED_URL, Check for Updates -> $FREE_RELEASES_URL, fresh-install defaults, onboarding downloads GigaAM and Refine Mini, arch $archs, signature valid"
+    log "verified: automatic checks off, feed $FREE_FEED_URL, Check for Updates -> $FREE_RELEASES_URL, fresh-install defaults, onboarding downloads GigaAM and Refine Mini, dictation patches, arch $archs, signature valid"
 }
 
 [[ $# -eq 2 ]] || usage

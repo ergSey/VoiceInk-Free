@@ -45,10 +45,23 @@ The source code is the original. The changes are applied only at build time by [
 - **Automatic update checks are off.** **Check for Updates** opens the Releases page of this repository. The Sparkle update feed points to an empty [`appcast-free.xml`](appcast-free.xml), so the app never offers to install the official paid build.
 - **Announcements are off by default.** You can turn them on in Settings → General → Show Announcements.
 - **Defaults for a fresh install.** Left Option starts recording. Onboarding downloads two local models: GigaAM Multilingual (instead of Parakeet Ultra) for speech recognition and VoiceInk Refine Mini for AI text cleanup. The Dictation, Enhancement and Email modes use GigaAM (Russian by default, auto-detect in Email); Dictation is the default mode. Enhancement and Email clean up the text with Refine Mini, or with the AI provider you connect during onboarding. If you choose cloud speech recognition instead, neither model is downloaded, and without an AI provider these two modes paste the plain transcript. Refine Mini officially supports only English, French, German, Spanish and Polish; it usually works for Russian too, but check numbers and names. You can change all of this in the app. Existing settings are not touched.
+- **The end of a phrase is not cut off.** Recording continues for 0.3 s after you stop it. Canceling skips this delay.
+- **Bluetooth microphones.** The record button turns red only when the headphones start delivering sound (it waits up to 2 s): start speaking after that. If you release the key earlier, Push to Talk cancels the recording and Hybrid keeps recording until the next press.
+- **Word replacements also run after AI enhancement.** The exception is rules that would damage already replaced text when repeated, such as "John" → "John Smith".
+- **Russian speech cleanup.** The transcript loses "э-э" and "м-м", drawn-out endings ("системааа" → "система") and restarts ("н-над" → "над"). The Russian fillers are part of the default filler word list; if you have already edited yours, add "э-э" yourself. Removing all Russian fillers from the list turns this cleanup off.
 - **No license needed.** The app is built with `LOCAL_BUILD`, the original's own flag for builds from source.
 - **No iCloud sync for the dictionary** (also turned off by `LOCAL_BUILD`).
 - **Apple Silicon (arm64) only.**
 - **Ad-hoc signature, not notarized.** Gatekeeper needs `xattr -cr` or **Open Anyway** once, see [Install](#install).
+
+Two settings can be changed in Terminal; restart the app afterwards:
+
+```shell
+defaults write com.prakashjoshipax.VoiceInk VoiceInkFree.recordingTailMilliseconds -int 0
+defaults write com.prakashjoshipax.VoiceInk VoiceInkFree.waitForBluetoothMicrophone -bool false
+```
+
+The first removes the extra 0.3 s of recording, the second the wait for Bluetooth microphones.
 
 ## Issues and license
 
