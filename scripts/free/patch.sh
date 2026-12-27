@@ -18,8 +18,10 @@
 #   5. Fresh-install defaults   scripts/free/FreeDefaultsPreset.swift is copied into the app sources;
 #                               VoiceInk.swift calls it at launch and when the main window appears;
 #                               onboarding keeps the seeded Left Option shortcut instead of clearing it.
-#   6. GigaAM Multilingual      onboarding downloads it instead of Parakeet Ultra (and no other model),
-#                               and it takes Parakeet Ultra's place in the recommended models.
+#   6. VoiceInk Refine Mini     onboarding downloads it together with the transcription model (shown on
+#                               the model step, Continue waits for both).
+#   7. GigaAM Multilingual      onboarding downloads it instead of Parakeet Ultra, and it takes
+#                               Parakeet Ultra's place in the recommended models.
 #
 # The patches match upstream v2.30 and later. To rebuild an older tag, use scripts/free
 # from a commit made for that version.
@@ -42,6 +44,7 @@ LOCAL_XCCONFIG="LocalBuild.xcconfig"
 UPDATER_VM="VoiceInk/App/Updates/UpdaterViewModel.swift"
 APP_ENTRY="VoiceInk/App/VoiceInk.swift"
 ONBOARDING_STEPS="VoiceInk/Features/Onboarding/Models/OnboardingExperienceModels.swift"
+ONBOARDING_STEP_TEXTS="VoiceInk/Features/Onboarding/State/OnboardingPermissionModels.swift"
 ONBOARDING_COORDINATOR="VoiceInk/Features/Onboarding/State/OnboardingCoordinator.swift"
 STARTER_MODES="VoiceInk/Features/Modes/Templates/StarterModeFactory.swift"
 ONBOARDING_FLOW="VoiceInk/Features/Onboarding/State/OnboardingFlowController.swift"
@@ -55,17 +58,20 @@ MODEL_REGISTRY="VoiceInk/Features/ModelLibrary/Models/TranscriptionModelRegistry
 ONBOARDING_MODEL_FILES=("$ONBOARDING_COORDINATOR" "$ONBOARDING_FLOW" "$ONBOARDING_VIEW"
     "$ONBOARDING_MODEL_SCREEN" "$ONBOARDING_SETUP_CARD" "$ONBOARDING_DOWNLOAD_CARD")
 PATCHED_FILES=("$INFO_PLIST" "$APP_DEFAULTS" "$LOCAL_XCCONFIG" "$UPDATER_VM" "$APP_ENTRY" "$ONBOARDING_STEPS"
-    "$STARTER_MODES" "$MODEL_CATALOG" "${ONBOARDING_MODEL_FILES[@]}")
+    "$ONBOARDING_STEP_TEXTS" "$STARTER_MODES" "$MODEL_CATALOG" "${ONBOARDING_MODEL_FILES[@]}")
 TRANSCRIPTION_MODEL="gigaam-multilingual-v2"
 PRESET_SRC="scripts/free/FreeDefaultsPreset.swift"
 PRESET_DST="VoiceInk/App/Configuration/FreeDefaultsPreset.swift"
 PRESET_MARKER="VoiceInkFree.defaultsPresetPending"
+# Texts that only the patched onboarding has; verify looks for them in the binary.
+GIGAAM_MARKER="GigaAM Multilingual is not available."
+REFINE_MARKER="Local AI enhancement for the Enhancement and Email modes."
 
 log() { printf '[patch] %s\n' "$*"; }
 fail() { printf '[patch] error: %s\n' "$*" >&2; exit 1; }
 
 usage() {
-    sed -n '2,28p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
+    sed -n '2,32p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
     exit 2
 }
 
@@ -136,6 +142,7 @@ import SwiftUI/' \
         || fail "dictation step clearsOnIntro not found once in $ONBOARDING_STEPS (upstream changed?)"
     sed -i '' 's/^                clearsOnIntro: true$/                clearsOnIntro: false \/\/ VoiceInk-Free: keep the seeded shortcut/' "$steps"
 
+    patch_refine_download
     patch_transcription_model
 }
 
@@ -147,6 +154,46 @@ replace_line() {
     OLD="$old" NEW="$new" awk '$0 == ENVIRON["OLD"] { print ENVIRON["NEW"]; next } { print }' \
         "$REPO_ROOT/$file" > "$REPO_ROOT/$file.free"
     mv "$REPO_ROOT/$file.free" "$REPO_ROOT/$file"
+}
+
+patch_refine_download() {
+    log "onboarding: downloads VoiceInk Refine Mini together with the transcription model"
+    local flow="$REPO_ROOT/$ONBOARDING_FLOW"
+    [[ "$(grep -c '^    func downloadTranscriptionModel($' "$flow")" == 1 ]] \
+        || fail "downloadTranscriptionModel not found once in $ONBOARDING_FLOW (upstream changed?)"
+    # The first line of the function body: one click starts both downloads.
+    awk '
+        /^    func downloadTranscriptionModel\($/ { in_fn = 1 }
+        { print }
+        in_fn && /^    \) \{$/ {
+            print "        FreeDefaultsPreset.startRefineDownload() // VoiceInk-Free"
+            in_fn = 0; hooked = 1
+        }
+        END { if (!hooked) exit 1 }
+    ' "$flow" > "$flow.free" || fail "could not hook downloadTranscriptionModel in $ONBOARDING_FLOW"
+    mv "$flow.free" "$flow"
+
+    local setup_card="$REPO_ROOT/$ONBOARDING_SETUP_CARD"
+    [[ "$(grep -c '^            TranscriptionModelDownloadCard($' "$setup_card")" == 1 ]] \
+        || fail "TranscriptionModelDownloadCard not found once in $ONBOARDING_SETUP_CARD (upstream changed?)"
+    awk '
+        /^            TranscriptionModelDownloadCard\($/ { in_card = 1 }
+        { print }
+        in_card && /^            \)$/ {
+            print "            FreeRefineDownloadCard() // VoiceInk-Free"
+            in_card = 0; hooked = 1
+        }
+        END { if (!hooked) exit 1 }
+    ' "$setup_card" > "$setup_card.free" || fail "could not add the Refine card to $ONBOARDING_SETUP_CARD"
+    mv "$setup_card.free" "$setup_card"
+
+    replace_line "$ONBOARDING_MODEL_SCREEN" \
+        'struct OnboardingModelScreen: View {' \
+        'struct OnboardingModelScreen: View {
+    @ObservedObject var freeRefine = FreeDefaultsPreset.refineService // VoiceInk-Free'
+    replace_line "$ONBOARDING_MODEL_SCREEN" \
+        '                isPrimaryEnabled: isSetupReady && !(setupKind == .local && isLocalDownloading),' \
+        '                isPrimaryEnabled: isSetupReady && !(setupKind == .local && (isLocalDownloading || (FreeDefaultsPreset.isFreshInstallOnboarding && freeRefine.isDownloading))), // VoiceInk-Free'
 }
 
 patch_transcription_model() {
@@ -181,7 +228,10 @@ patch_transcription_model() {
 
     replace_line "$ONBOARDING_SETUP_CARD" \
         '            Text("Parakeet Ultra is not available.")' \
-        '            Text(verbatim: "GigaAM Multilingual is not available.") // VoiceInk-Free'
+        "            Text(verbatim: \"$GIGAAM_MARKER\") // VoiceInk-Free"
+    replace_line "$ONBOARDING_STEP_TEXTS" \
+        "            return String(localized: \"Use NVIDIA's Parakeet model locally, or connect a cloud transcription provider.\")" \
+        '            return "Use the GigaAM model locally, or connect a cloud transcription provider." // VoiceInk-Free'
     replace_line "$ONBOARDING_DOWNLOAD_CARD" '        Image("nvidia-logo")' '        Image("provider-sber") // VoiceInk-Free'
     replace_line "$ONBOARDING_DOWNLOAD_CARD" \
         '            .accessibilityLabel(Text(verbatim: "NVIDIA"))' \
@@ -219,11 +269,17 @@ verify_app() {
     grep -aqF "$PRESET_MARKER" "$app/Contents/MacOS/VoiceInk" \
         || fail "fresh-install defaults not found in the binary, preset patch missing"
 
+    grep -aqF "$GIGAAM_MARKER" "$app/Contents/MacOS/VoiceInk" \
+        || fail "GigaAM onboarding not found in the binary, transcription model patch missing"
+
+    grep -aqF "$REFINE_MARKER" "$app/Contents/MacOS/VoiceInk" \
+        || fail "Refine Mini card not found in the binary, onboarding download patch missing"
+
     archs="$(lipo -archs "$app/Contents/MacOS/VoiceInk")"
     [[ "$archs" == "arm64" ]] || fail "binary architectures are '$archs', expected arm64"
 
     codesign --verify --deep --strict "$app" || fail "code signature is invalid"
-    log "verified: automatic checks off, feed $FREE_FEED_URL, Check for Updates -> $FREE_RELEASES_URL, fresh-install defaults, arch $archs, signature valid"
+    log "verified: automatic checks off, feed $FREE_FEED_URL, Check for Updates -> $FREE_RELEASES_URL, fresh-install defaults, onboarding downloads GigaAM and Refine Mini, arch $archs, signature valid"
 }
 
 [[ $# -eq 2 ]] || usage
