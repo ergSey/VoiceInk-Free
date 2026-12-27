@@ -314,11 +314,20 @@ jobs:
 
           **What's new:** see the [original release notes]($UPSTREAM_WEB/releases/tag/$TAG).
 
-          Неофициальная бесплатная сборка VoiceInk $TAG для Mac на Apple Silicon. Что нового — в заметках оригинала по ссылке выше.
+          ### Changes from the original
+
+          - Recording continues for 0.3 s after you stop it, so the last word is not cut off.
+          - With Bluetooth headphones, recording shows as started only when the microphone delivers sound.
+          - Word replacements also run on the text returned by AI enhancement.
+          - Russian hesitations, drawn-out word endings and stutters are removed from the transcript.
+          - A fresh install uses GigaAM Multilingual and VoiceInk Refine Mini, Russian, and Left Option to record.
+          - No license, no automatic updates, no iCloud dictionary sync, announcements off.
+
+          Details: [README]($server#changes-from-the-original).
 
           ### Install
 
-          Download \`$dmg_name\`, drag VoiceInk to Applications, then run \`xattr -cr /Applications/VoiceInk.app\` once (or use **Open Anyway** in System Settings → Privacy & Security). Details: [README]($server#install) · [на русском]($server/blob/main/README.ru.md).
+          Download \`$dmg_name\`, drag VoiceInk to Applications, then run \`xattr -cr /Applications/VoiceInk.app\` once (or use **Open Anyway** in System Settings → Privacy & Security). Details: [README]($server#install).
 
           ### Checksum
 

@@ -5,7 +5,7 @@
 #
 # The tag must already be fetched. The script only commits locally, it never pushes.
 #
-# Conflicts are resolved only in files owned by this fork (.github, README.ru.md,
+# Conflicts are resolved only in files owned by this fork (.github,
 # appcast-free.xml, scripts/free): our version wins, files we deleted stay deleted.
 # Any other conflict, a change to .github/workflows coming from upstream, or app code
 # that differs from the tag after the merge undoes the merge and exits with an error:
@@ -22,9 +22,9 @@ REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "$REPO_ROOT"
 
 # Paths this fork owns. Everything else must stay identical to upstream.
-FORK_PATHS=(.github README.md README.ru.md appcast-free.xml scripts/free)
+FORK_PATHS=(.github README.md appcast-free.xml scripts/free)
 # Fork-owned paths where a conflict is resolved in our favour (README.md is merged by hand).
-OURS_PATHS=(.github README.ru.md appcast-free.xml scripts/free)
+OURS_PATHS=(.github appcast-free.xml scripts/free)
 
 log() { printf '[merge-upstream] %s\n' "$*"; }
 fail() { printf '[merge-upstream] error: %s\n' "$*" >&2; exit 1; }

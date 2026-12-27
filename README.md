@@ -2,7 +2,7 @@
 
 # VoiceInk-Free
 
-**Free ready-to-use builds of [VoiceInk](https://github.com/Beingpax/VoiceInk) for Apple Silicon Macs.** Unofficial, not affiliated with the author. [Русская версия](README.ru.md)
+**Free ready-to-use builds of [VoiceInk](https://github.com/Beingpax/VoiceInk) for Apple Silicon Macs.** Unofficial, not affiliated with the author.
 
 **[⬇ Download the latest DMG](https://github.com/ergSey/VoiceInk-Free/releases/latest)**
 
@@ -40,28 +40,45 @@ The app doesn't update itself. **Check for Updates** (in Settings and in the men
 
 ## Changes from the original
 
-The source code is the original. The changes are applied only at build time by [`scripts/free/patch.sh`](scripts/free/patch.sh):
+The source code is the original. The changes are applied only at build time by [`scripts/free/patch.sh`](scripts/free/patch.sh).
 
-- **Automatic update checks are off.** **Check for Updates** opens the Releases page of this repository. The Sparkle update feed points to an empty [`appcast-free.xml`](appcast-free.xml), so the app never offers to install the official paid build.
-- **Announcements are off by default.** You can turn them on in Settings → General → Show Announcements.
-- **Defaults for a fresh install.** Left Option starts recording. Onboarding downloads two local models: GigaAM Multilingual (instead of Parakeet Ultra) for speech recognition and VoiceInk Refine Mini for AI text cleanup. The Dictation, Enhancement and Email modes use GigaAM (Russian by default, auto-detect in Email); Dictation is the default mode. Enhancement and Email clean up the text with Refine Mini, or with the AI provider you connect during onboarding. If you choose cloud speech recognition instead, neither model is downloaded, and without an AI provider these two modes paste the plain transcript. Refine Mini officially supports only English, French, German, Spanish and Polish; it usually works for Russian too, but check numbers and names. You can change all of this in the app. Existing settings are not touched.
-- **The end of a phrase is not cut off.** Recording continues for 0.3 s after you stop it. Canceling skips this delay.
-- **Bluetooth microphones.** The record button turns red only when the headphones start delivering sound (it waits up to 2 s): start speaking after that. If you release the key earlier, Push to Talk cancels the recording and Hybrid keeps recording until the next press.
-- **Word replacements also run after AI enhancement.** The exception is rules that would damage already replaced text when repeated, such as "John" → "John Smith".
-- **Russian speech cleanup.** The transcript loses "э-э" and "м-м", drawn-out endings ("системааа" → "система") and restarts ("н-над" → "над"). The Russian fillers are part of the default filler word list; if you have already edited yours, add "э-э" yourself. Removing all Russian fillers from the list turns this cleanup off.
-- **No license needed.** The app is built with `LOCAL_BUILD`, the original's own flag for builds from source.
-- **No iCloud sync for the dictionary** (also turned off by `LOCAL_BUILD`).
-- **Apple Silicon (arm64) only.**
-- **Ad-hoc signature, not notarized.** Gatekeeper needs `xattr -cr` or **Open Anyway** once, see [Install](#install).
+**Dictation**
 
-Two settings can be changed in Terminal; restart the app afterwards:
+- Recording continues for 0.3 s after you stop it, so the last word is not cut off.
+- With Bluetooth headphones, the record button turns red only when the microphone delivers sound.
+- Word replacements also run on the text returned by AI enhancement.
+- Russian hesitations, drawn-out word endings and stutters are removed from the transcript.
+
+**Defaults for a fresh install**
+
+- Left Option starts recording, and Dictation is the default mode.
+- Onboarding downloads GigaAM Multilingual for speech recognition (instead of Parakeet Ultra) and VoiceInk Refine Mini for AI text cleanup.
+- Dictation and Enhancement are set to Russian, Email detects the language.
+- Announcements are off.
+
+**Build**
+
+- No license needed: the app is built with `LOCAL_BUILD`, the original's own flag for builds from source. The flag also turns off iCloud sync for the dictionary.
+- No automatic updates: **Check for Updates** opens the Releases page of this repository.
+- Apple Silicon (arm64) only, ad-hoc signed, not notarized.
+
+<details>
+<summary>Details and settings</summary>
+
+- **Bluetooth.** Start speaking when the button turns red; the wait is at most 2 s. If you release the key earlier, Push to Talk cancels the recording and Hybrid keeps recording until the next press.
+- **Word replacements.** Rules that would damage already replaced text when repeated, such as "John" → "John Smith", run only once.
+- **Russian cleanup.** It works while the filler word list contains at least one of the Russian fillers. They are in the default list; if you have already edited yours, add `э-э`.
+- **Models.** Existing settings are not touched, and everything can be changed in the app. If you connect an AI provider during onboarding, Enhancement and Email use it instead of Refine Mini. If you choose cloud speech recognition, the local models are not downloaded. Refine Mini officially supports only English, French, German, Spanish and Polish; it usually works for Russian too, but check numbers and names.
+- **Updates.** The Sparkle update feed points to an empty [`appcast-free.xml`](appcast-free.xml), so the app never offers to install the official paid build.
+
+To turn off the extra 0.3 s of recording or the Bluetooth wait, run the matching command and restart the app:
 
 ```shell
 defaults write com.prakashjoshipax.VoiceInk VoiceInkFree.recordingTailMilliseconds -int 0
 defaults write com.prakashjoshipax.VoiceInk VoiceInkFree.waitForBluetoothMicrophone -bool false
 ```
 
-The first removes the extra 0.3 s of recording, the second the wait for Bluetooth microphones.
+</details>
 
 ## Issues and license
 
