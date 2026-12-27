@@ -1,19 +1,18 @@
 import Carbon.HIToolbox
 import Foundation
-import SwiftUI
 
 // VoiceInk-Free: default setup for fresh installs.
 // Copied into VoiceInk/App/Configuration/ by scripts/free/patch.sh at build time; not part of upstream.
 //
 // - Primary recording shortcut: Left Option, seeded before onboarding (onboarding can still change it).
 // - Cancel recording: Escape, the built-in default (left unset on purpose).
-// - Onboarding downloads Parakeet Ultra (the upstream default) together with VoiceInk Refine Mini,
-//   shows both downloads on its model step and continues once both are done, so a fresh install
-//   needs exactly these two models.
-// - Once, after onboarding finishes: Dictation, Enhancement and Email modes with local models only
-//   (Parakeet Ultra transcription, VoiceInk Refine Mini enhancement), Russian for Dictation and
-//   Enhancement, auto-detect for Email, Dictation as the default mode. Refine Mini does not support
-//   Russian and can change spoken numbers, so Enhancement is only used when picked explicitly.
+// - Onboarding downloads GigaAM Multilingual instead of Parakeet Ultra (switched by patch.sh) and
+//   nothing else: VoiceInk Refine is not downloaded.
+// - Once, after onboarding finishes: Dictation, Enhancement and Email modes with GigaAM Multilingual
+//   transcription, Russian for Dictation and Enhancement, auto-detect for Email, Dictation as the
+//   default mode.
+// - Enhancement and Email use the AI provider connected during onboarding. Without one they point to
+//   VoiceInk Refine Mini and paste the plain transcript until it is downloaded in AI Models.
 // - Cloud transcription chosen during onboarding is kept.
 //
 // Existing installs (any onboarding or mode data already stored) are never touched.
@@ -24,10 +23,8 @@ enum FreeDefaultsPreset {
     private static let enhancementId = UUID(uuidString: "10000000-0000-0000-0000-000000000002")!
     private static let emailId = UUID(uuidString: "10000000-0000-0000-0000-000000000003")!
 
-    static let transcriptionModelName = "parakeet-ultra"
-
-    /// The enhancement model used by the preset modes and downloaded during onboarding.
-    static let refineService = VoiceInkRefineService.mini
+    /// The model onboarding downloads; patch.sh sets it to GigaAM Multilingual.
+    private static let transcriptionModelName = StarterModeFactory.defaultTranscriptionModelName
 
     private static let freshInstallMarkers = [
         OnboardingSettings.completedV2Key,
@@ -52,18 +49,6 @@ enum FreeDefaultsPreset {
         }
     }
 
-    /// Whether this is a fresh VoiceInk-Free install whose onboarding should also fetch VoiceInk Refine.
-    static var isFreshInstallOnboarding: Bool {
-        UserDefaults.standard.bool(forKey: pendingKey)
-    }
-
-    /// Call when onboarding starts its transcription model download: VoiceInk Refine downloads alongside.
-    @MainActor
-    static func startRefineDownload() {
-        guard isFreshInstallOnboarding else { return }
-        refineService.startDownload()
-    }
-
     /// Call when the main window appears. Does nothing until onboarding is complete, then runs once.
     @MainActor
     static func applyModesIfPending(enhancementService: AIEnhancementService, defaults: UserDefaults = .standard) {
@@ -79,17 +64,21 @@ enum FreeDefaultsPreset {
         }
 
         let manager = ModeManager.shared
-        // A different model here means cloud transcription was set up, so Parakeet may not be on disk.
+        // A different model here means cloud transcription was set up, so GigaAM may not be on disk.
         let cloudMode = manager.getConfiguration(with: dictationId).flatMap { mode in
             (mode.selectedTranscriptionModelName ?? transcriptionModelName) == transcriptionModelName ? nil : mode
         }
 
+        // Onboarding adds the Enhancement mode only when an AI provider was connected.
+        let aiMode = manager.getConfiguration(with: enhancementId)
+        let aiProvider = aiMode?.selectedAIProvider.flatMap(AIProvider.init(rawValue:))
+
         StarterModeFactory.install(
             kinds: kinds,
-            provider: .voiceInkRefine,
-            modelName: refineService.modelName,
+            provider: aiProvider ?? .voiceInkRefine,
+            modelName: aiProvider == nil ? VoiceInkRefineService.mini.modelName : aiMode?.selectedAIModel,
             transcriptionModelName: cloudMode?.selectedTranscriptionModelName ?? transcriptionModelName,
-            isRealtimeTranscriptionEnabled: cloudMode?.isRealtimeTranscriptionEnabled ?? true,
+            isRealtimeTranscriptionEnabled: cloudMode?.isRealtimeTranscriptionEnabled ?? false,
             selectedLanguage: cloudMode.map { $0.selectedLanguage ?? "auto" } ?? "ru"
         )
 
@@ -108,109 +97,5 @@ enum FreeDefaultsPreset {
 
         manager.setAsDefault(configId: dictationId)
         manager.setActiveConfiguration(manager.getConfiguration(with: dictationId))
-    }
-}
-
-/// VoiceInk-Free: VoiceInk Refine download card for the onboarding model step (fresh installs only).
-struct FreeRefineDownloadCard: View {
-    @ObservedObject private var refine = FreeDefaultsPreset.refineService
-
-    var body: some View {
-        if FreeDefaultsPreset.isFreshInstallOnboarding {
-            VStack(alignment: .leading, spacing: 14) {
-                HStack(alignment: .top, spacing: 16) {
-                    HStack(alignment: .top, spacing: 12) {
-                        Image(systemName: "sparkles")
-                            .font(.title2.weight(.semibold))
-                            .foregroundColor(AppTheme.Accent.primary)
-                            .frame(width: 38, height: 38)
-
-                        VStack(alignment: .leading, spacing: 6) {
-                            Text(verbatim: refine.modelName)
-                                .font(.title2.weight(.semibold))
-                                .foregroundColor(AppTheme.Text.primary)
-
-                            Text(verbatim: "Local AI enhancement for the Enhancement and Email modes.")
-                                .font(.callout)
-                                .foregroundColor(AppTheme.Text.secondary)
-                                .lineLimit(2)
-                        }
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .layoutPriority(1)
-
-                    statusControl
-                        .fixedSize()
-                }
-
-                if let note {
-                    Text(verbatim: note)
-                        .font(.subheadline.weight(.medium))
-                        .foregroundColor(AppTheme.Text.secondary)
-                }
-
-                if refine.isDownloading {
-                    VStack(alignment: .leading, spacing: 8) {
-                        HStack {
-                            Text(verbatim: "Downloading \(downloadSize)...")
-                                .lineLimit(1)
-                            Spacer()
-                            Text(refine.downloadProgress, format: .percent.precision(.fractionLength(0)))
-                                .fontDesign(.monospaced)
-                        }
-                        .font(.subheadline.weight(.medium))
-                        .foregroundColor(AppTheme.Text.secondary)
-
-                        ProgressView(value: refine.downloadProgress)
-                            .progressViewStyle(.linear)
-                    }
-                }
-            }
-            .padding(20)
-            .background(AppGroupedCardBackground())
-        }
-    }
-
-    private var downloadSize: String {
-        ByteCountFormatter.string(fromByteCount: refine.model.totalBytes, countStyle: .file)
-    }
-
-    private var note: String? {
-        if let unavailable = refine.unavailableDescription {
-            return unavailable
-        }
-        if let error = refine.downloadError {
-            return error
-        }
-        return nil
-    }
-
-    @ViewBuilder
-    private var statusControl: some View {
-        if refine.availability != .available {
-            EmptyView()
-        } else if refine.isDownloaded {
-            HStack(spacing: 6) {
-                OnboardingDoneMark(size: 20)
-                Text(verbatim: "Downloaded")
-                    .font(.callout.weight(.semibold))
-                    .foregroundColor(AppTheme.Text.primary)
-            }
-        } else {
-            Button {
-                if refine.isDownloading {
-                    refine.cancelDownload()
-                } else {
-                    refine.startDownload()
-                }
-            } label: {
-                Label {
-                    Text(verbatim: refine.isDownloading ? "Cancel" : "Download Model")
-                } icon: {
-                    Image(systemName: refine.isDownloading ? "xmark" : "arrow.down")
-                }
-            }
-            .glassButton(prominent: !refine.isDownloading, .regular)
-        }
     }
 }

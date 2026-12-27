@@ -6,6 +6,11 @@
 # for the build and restores them afterwards). The upstream tag is pushed here
 # too, so the release's "Source code" archives match the build.
 #
+# Pinned version: while PINNED_TAG below is set, runs without an explicit tag use
+# it instead of the latest upstream tag, so newer versions are neither built nor
+# merged into main. Clear it to follow upstream again. v2.31 and later also need
+# the xcode-27 runner: their cohere-metal package does not build with Xcode 26.
+#
 # Main sync: runs on main also merge the latest upstream tag into main with
 # scripts/free/merge-upstream.sh, so main shows upstream's history. The build
 # does not depend on it. A conflict outside this fork's own files, or workflow
@@ -31,7 +36,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Upstream tag to build, e.g. v2.27 (empty: latest upstream tag)"
+        description: "Upstream tag to build, e.g. v2.27 (empty: PINNED_TAG, or the latest upstream tag)"
         required: false
         default: ""
       draft:
@@ -55,6 +60,7 @@ concurrency:
 env:
   UPSTREAM_URL: https://github.com/Beingpax/VoiceInk.git
   UPSTREAM_WEB: https://github.com/Beingpax/VoiceInk
+  PINNED_TAG: v2.30
 
 jobs:
   keepalive:
@@ -96,7 +102,7 @@ jobs:
             | grep -E '^v[0-9]+\.[0-9]+$' | sort -V)"
           latest="$(tail -n1 <<<"$tags")"
           [[ -n "$latest" ]] || { echo "::error::no vX.Y tags found upstream"; exit 1; }
-          tag="${INPUT_TAG:-$latest}"
+          tag="${INPUT_TAG:-${PINNED_TAG:-$latest}}"
           [[ "$tag" =~ ^v[0-9]+\.[0-9]+$ ]] || { echo "::error::tag must look like vX.Y, got '$tag'"; exit 1; }
           grep -qxF "$tag" <<<"$tags" || { echo "::error::tag $tag not found in $UPSTREAM_WEB"; exit 1; }
           echo "Upstream tag: $tag (latest: $latest)"

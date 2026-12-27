@@ -11,7 +11,7 @@
 
 The author of VoiceInk sells the ready-made app for **$25** (one-time purchase for one Mac, see [tryvoiceink.com/pricing](https://tryvoiceink.com/pricing), November 2026). Here the same app is already built and free. If VoiceInk is useful to you, please **support the author by [buying a license](https://tryvoiceink.com/pricing)**: it funds the development of the app you are using.
 
-VoiceInk can work entirely on local models. Speech recognition (whisper.cpp, Parakeet) and AI text cleanup (VoiceInk Refine on MLX, or Ollama) run on your Mac, so dictation is very fast and needs no internet connection. The app also supports cloud providers (OpenAI, Groq, Deepgram and others), but you don't need them.
+VoiceInk can work entirely on local models. Speech recognition (GigaAM, Parakeet, Whisper) and AI text cleanup (VoiceInk Refine on MLX, or Ollama) run on your Mac, so dictation is very fast and needs no internet connection. The app also supports cloud providers (OpenAI, Groq, Deepgram and others), but you don't need them.
 
 ## Install
 
@@ -44,7 +44,7 @@ The source code is the original. The changes are applied only at build time by [
 
 - **Automatic update checks are off.** **Check for Updates** opens the Releases page of this repository. The Sparkle update feed points to an empty [`appcast-free.xml`](appcast-free.xml), so the app never offers to install the official paid build.
 - **Announcements are off by default.** You can turn them on in Settings → General → Show Announcements.
-- **Defaults for a fresh install.** Left Option starts recording, onboarding also downloads VoiceInk Refine Mini, and the Dictation, Enhancement and Email modes run on local models (Russian by default, auto-detect in Email). You can change all of this in the app. Existing settings are not touched.
+- **Defaults for a fresh install.** Left Option starts recording. Onboarding downloads only GigaAM Multilingual (instead of Parakeet Ultra), and the Dictation, Enhancement and Email modes use it (Russian by default, auto-detect in Email). Dictation is the default mode. Enhancement and Email use the AI provider connected during onboarding; without one they paste the plain transcript until you download VoiceInk Refine Mini in the app's model list. You can change all of this in the app. Existing settings are not touched.
 - **No license needed.** The app is built with `LOCAL_BUILD`, the original's own flag for builds from source.
 - **No iCloud sync for the dictionary** (also turned off by `LOCAL_BUILD`).
 - **Apple Silicon (arm64) only.**
