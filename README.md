@@ -45,7 +45,6 @@ The source code is the original. The changes are applied only at build time by [
 **Dictation**
 
 - Recording continues for 0.3 s after you stop it, so the last word is not cut off.
-- With Bluetooth headphones, the record button turns red only when the microphone delivers sound.
 - Word replacements also run on the text returned by AI enhancement.
 - Russian hesitations, drawn-out word endings and stutters are removed from the transcript.
 
@@ -65,17 +64,15 @@ The source code is the original. The changes are applied only at build time by [
 <details>
 <summary>Details and settings</summary>
 
-- **Bluetooth.** Start speaking when the button turns red; the wait is at most 2 s. If you release the key earlier, Push to Talk cancels the recording and Hybrid keeps recording until the next press.
 - **Word replacements.** Rules that would damage already replaced text when repeated, such as "John" → "John Smith", run only once.
 - **Russian cleanup.** It works while the filler word list contains at least one of the Russian fillers. They are in the default list; if you have already edited yours, add `э-э`.
 - **Models.** Existing settings are not touched, and everything can be changed in the app. If you connect an AI provider during onboarding, Enhancement and Email use it instead of Refine Mini. If you choose cloud speech recognition, the local models are not downloaded. Refine Mini officially supports only English, French, German, Spanish and Polish; it usually works for Russian too, but check numbers and names.
 - **Updates.** The Sparkle update feed points to an empty [`appcast-free.xml`](appcast-free.xml), so the app never offers to install the official paid build.
 
-To turn off the extra 0.3 s of recording or the Bluetooth wait, run the matching command and restart the app:
+To turn off the extra 0.3 s of recording, run this command and restart the app:
 
 ```shell
 defaults write com.prakashjoshipax.VoiceInk VoiceInkFree.recordingTailMilliseconds -int 0
-defaults write com.prakashjoshipax.VoiceInk VoiceInkFree.waitForBluetoothMicrophone -bool false
 ```
 
 </details>

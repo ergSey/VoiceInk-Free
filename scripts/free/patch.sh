@@ -23,11 +23,10 @@
 #   7. GigaAM Multilingual      onboarding downloads it instead of Parakeet Ultra, and it takes
 #                               Parakeet Ultra's place in the recommended models.
 #   8. Recording tail           the microphone stays open 300 ms after a dictation is stopped.
-#   9. Bluetooth microphones    recording shows as started only once the headphones deliver sound.
-#  10. Word replacements        also run on the AI enhancement result, except rules that would change replaced text.
-#  11. Russian cleanup          drops «э-э», drawn-out endings and restarts (scripts/free/FreeRussianCleanup.swift).
+#   9. Word replacements        also run on the AI enhancement result, except rules that would change replaced text.
+#  10. Russian cleanup          drops «э-э», drawn-out endings and restarts (scripts/free/FreeRussianCleanup.swift).
 #
-# Patches 8-10 use scripts/free/FreeDictationTweaks.swift.
+# Patches 8 and 9 use scripts/free/FreeDictationTweaks.swift.
 #
 # The patches match upstream v2.30 and later. To rebuild an older tag, use scripts/free
 # from a commit made for that version.
@@ -84,7 +83,6 @@ PRESET_MARKER="VoiceInkFree.defaultsPresetPending"
 GIGAAM_MARKER="GigaAM Multilingual is not available."
 REFINE_MARKER="Local AI enhancement for the Enhancement and Email modes."
 TAIL_MARKER="VoiceInkFree.recordingTailMilliseconds"
-BLUETOOTH_MARKER="VoiceInkFree.waitForBluetoothMicrophone"
 # From the restart pattern in FreeRussianCleanup.swift.
 RUSSIAN_MARKER="хромосом"
 
@@ -273,19 +271,12 @@ patch_transcription_model() {
 }
 
 patch_recording() {
-    log "recording: 300 ms tail after stop, wait for Bluetooth microphones"
+    log "recording: 300 ms tail after stop"
     # A canceled dictation can be replaced by a new recording during the tail: never stop that one.
     replace_line "$VOICEINK_ENGINE" \
         '            await recorder.stopRecording()' \
         '            await FreeDictationTweaks.waitForRecordingTail { recordedFile == audioURL && !shouldCancelRecording } // VoiceInk-Free
             if recordedFile == audioURL { await recorder.stopRecording() } // VoiceInk-Free'
-    replace_line "$VOICEINK_ENGINE" \
-        '                            try await self.recorder.startRecording(toOutputFile: permanentURL)' \
-        '                            try await self.recorder.startRecording(toOutputFile: permanentURL)
-                            await self.recorder.waitForBluetoothMicrophone { // VoiceInk-Free
-                                self.activeRecordingStartID == startID && !self.shouldCancelRecording
-                                    && self.recorderUIManager?.isRecorderPanelVisible == true
-                            }'
 }
 
 patch_enhanced_replacements() {
@@ -359,7 +350,7 @@ verify_app() {
     grep -aqF "$REFINE_MARKER" "$app/Contents/MacOS/VoiceInk" \
         || fail "Refine Mini card not found in the binary, onboarding download patch missing"
 
-    for value in "$TAIL_MARKER" "$BLUETOOTH_MARKER" "$RUSSIAN_MARKER"; do
+    for value in "$TAIL_MARKER" "$RUSSIAN_MARKER"; do
         # In a UTF-8 locale grep does not find Cyrillic text next to the NUL bytes of a binary.
         LC_ALL=C grep -aqF "$value" "$app/Contents/MacOS/VoiceInk" \
             || fail "'$value' not found in the binary, a dictation patch is missing"

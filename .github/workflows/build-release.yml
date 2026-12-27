@@ -317,7 +317,6 @@ jobs:
           ### Changes from the original
 
           - Recording continues for 0.3 s after you stop it, so the last word is not cut off.
-          - With Bluetooth headphones, recording shows as started only when the microphone delivers sound.
           - Word replacements also run on the text returned by AI enhancement.
           - Russian hesitations, drawn-out word endings and stutters are removed from the transcript.
           - A fresh install uses GigaAM Multilingual and VoiceInk Refine Mini, Russian, and Left Option to record.
