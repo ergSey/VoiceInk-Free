@@ -1,10 +1,12 @@
 #!/usr/bin/env bash
-# Build an unsigned (ad-hoc) Apple Silicon DMG of VoiceInk-Free.
+# Build an Apple Silicon DMG of VoiceInk-Free.
 #
-#   scripts/free/build-dmg.sh
+#   scripts/free/build-dmg.sh [app|dmg]
 #
-# Steps: whisper.xcframework -> patch sources -> `make local` (ad-hoc, arm64)
-#        -> restore sources -> verify app -> create-dmg -> sha256.
+# app: whisper.xcframework -> patch sources -> `make local` (ad-hoc, arm64) -> restore sources -> verify app.
+# dmg: sign the app with the permanent certificate (sign-app.sh) -> verify app -> create-dmg -> sha256.
+# Without an argument both stages run. CI runs them separately, so the code that is being
+# built never sees the signing secrets.
 #
 # Output: $OUTPUT_DIR/VoiceInk-<version>-arm64.dmg and .dmg.sha256
 #
@@ -14,6 +16,10 @@
 #   LOCAL_CODESIGN_IDENTITY  signing identity for make local (default: "-", ad-hoc)
 #   FREE_FEED_URL            Sparkle feed URL, see patch.sh
 #   DMG_SKIP_FINDER=1        skip Finder window styling (headless CI without Apple Events)
+#   FREE_SIGNING_P12_BASE64, FREE_SIGNING_P12_PASSWORD
+#                            signing certificate, see sign-app.sh. Without it the app stays ad-hoc signed
+#                            and macOS asks for permissions again after each update.
+#   FREE_REQUIRE_SIGNING=1   fail if there is no certificate
 #
 # Note: `make local` also copies the app to ~/Downloads/VoiceInk.app (upstream behaviour).
 
@@ -31,8 +37,14 @@ DMG_LAYOUT="$DMG_ASSET_DIR/layout.conf"
 DMG_BACKGROUND="$DMG_ASSET_DIR/background.tiff"
 DMG_VOLUME_ICON="$DMG_ASSET_DIR/volume-icon.icns"
 
+FREE_REQUIRE_SIGNING="${FREE_REQUIRE_SIGNING:-0}"
+APP_PATH="$LOCAL_DERIVED_DATA/Build/Products/Release/VoiceInk.app"
+
 log() { printf '\n==> %s\n' "$*"; }
 fail() { printf 'error: %s\n' "$*" >&2; exit 1; }
+
+STAGE="${1:-all}"
+[[ $# -le 1 && "$STAGE" =~ ^(all|app|dmg)$ ]] || { echo "usage: $0 [app|dmg]" >&2; exit 2; }
 
 for cmd in make xcodebuild create-dmg hdiutil ditto lipo codesign shasum; do
     command -v "$cmd" >/dev/null 2>&1 || fail "$cmd is required"
@@ -53,25 +65,39 @@ trap cleanup EXIT
 
 cd "$REPO_ROOT"
 
-log "Building whisper.xcframework (skipped if already built)"
-make whisper
+if [[ "$STAGE" != "dmg" ]]; then
+    log "Building whisper.xcframework (skipped if already built)"
+    make whisper
 
-log "Applying VoiceInk-Free patches"
-"$PATCH" apply "$BACKUP_DIR"
+    log "Applying VoiceInk-Free patches"
+    "$PATCH" apply "$BACKUP_DIR"
 
-log "Building VoiceInk (make local, identity '$LOCAL_CODESIGN_IDENTITY')"
-make local \
-    LOCAL_CODESIGN_IDENTITY="$LOCAL_CODESIGN_IDENTITY" \
-    LOCAL_DERIVED_DATA="$LOCAL_DERIVED_DATA"
+    log "Building VoiceInk (make local, identity '$LOCAL_CODESIGN_IDENTITY')"
+    make local \
+        LOCAL_CODESIGN_IDENTITY="$LOCAL_CODESIGN_IDENTITY" \
+        LOCAL_DERIVED_DATA="$LOCAL_DERIVED_DATA"
 
-log "Restoring original sources"
-"$PATCH" restore "$BACKUP_DIR"
+    log "Restoring original sources"
+    "$PATCH" restore "$BACKUP_DIR"
 
-APP_PATH="$LOCAL_DERIVED_DATA/Build/Products/Release/VoiceInk.app"
+    [[ -d "$APP_PATH" ]] || fail "built app not found: $APP_PATH"
+    log "Verifying app"
+    "$PATCH" verify "$APP_PATH"
+fi
+
+[[ "$STAGE" != "app" ]] || exit 0
+
 [[ -d "$APP_PATH" ]] || fail "built app not found: $APP_PATH"
-
-log "Verifying app"
-"$PATCH" verify "$APP_PATH"
+if [[ -n "${FREE_SIGNING_P12_BASE64:-}" ]]; then
+    log "Signing app with the permanent certificate"
+    "$REPO_ROOT/scripts/free/sign-app.sh" "$APP_PATH"
+    log "Verifying signed app"
+    "$PATCH" verify "$APP_PATH"
+elif [[ "$FREE_REQUIRE_SIGNING" == "1" ]]; then
+    fail "no signing certificate: FREE_SIGNING_P12_BASE64 is empty"
+else
+    log "No signing certificate, the app stays ad-hoc signed"
+fi
 VERSION="$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "$APP_PATH/Contents/Info.plist")"
 [[ -n "$VERSION" ]] || fail "cannot read app version"
 

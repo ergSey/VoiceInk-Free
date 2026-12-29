@@ -38,6 +38,8 @@ Requirements: Apple Silicon Mac, macOS 15.0 or later.
 
 The app doesn't update itself. **Check for Updates** (in Settings and in the menu bar) opens the [Releases](https://github.com/ergSey/VoiceInk-Free/releases) page of this repository. To get notified about new versions, click **Watch → Custom → Releases** at the top of this page.
 
+macOS keeps the permissions you granted (Accessibility, Microphone, Screen Recording) after an update, because the builds are signed with the same certificate. Builds downloaded before December 30, 2026 may have an ad-hoc signature. When you update from one of them, grant the permissions one last time: in System Settings → Privacy & Security, remove the old VoiceInk entry and add the app again.
+
 ## Changes from the original
 
 The source code is the original. The changes are applied only at build time by [`scripts/free/patch.sh`](scripts/free/patch.sh).
@@ -59,7 +61,7 @@ The source code is the original. The changes are applied only at build time by [
 
 - No license needed: the app is built with `LOCAL_BUILD`, the original's own flag for builds from source. The flag also turns off iCloud sync for the dictionary.
 - No automatic updates: **Check for Updates** opens the Releases page of this repository.
-- Apple Silicon (arm64) only, ad-hoc signed, not notarized.
+- Apple Silicon (arm64) only, signed with a self-signed certificate, not notarized.
 
 <details>
 <summary>Details and settings</summary>
