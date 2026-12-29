@@ -13,6 +13,11 @@
 # exists (e.g. after changing scripts/free) and replaces its DMG, checksum and
 # notes in place. The release keeps its tag, title and draft/published state.
 #
+# Signing: the app is signed with a permanent self-signed certificate from the secrets
+# FREE_SIGNING_P12_BASE64 and FREE_SIGNING_P12_PASSWORD, so macOS keeps the granted permissions
+# after an update. Create and store it once with scripts/free/create-signing-cert.sh. Without the
+# secrets the build fails instead of releasing an ad-hoc signed app.
+#
 # Keepalive: GitHub disables scheduled workflows in a public repository after
 # 60 days without repository activity, and this workflow makes no commits.
 # Every run re-enables itself through the REST API (no dummy commits). If it
@@ -44,7 +49,7 @@ permissions:
   contents: write
 
 concurrency:
-  group: build-release
+  group: build-release-${{ github.ref_name }}
   cancel-in-progress: false
 
 env:
@@ -154,6 +159,13 @@ jobs:
     env:
       TAG: ${{ needs.check.outputs.tag }}
     steps:
+      - name: Check signing secrets
+        env:
+          HAS_CERTIFICATE: ${{ secrets.FREE_SIGNING_P12_BASE64 != '' && secrets.FREE_SIGNING_P12_PASSWORD != '' }}
+        run: |
+          [[ "$HAS_CERTIFICATE" == "true" ]] || {
+            echo "::error::Signing secrets are not set, see scripts/free/create-signing-cert.sh"; exit 1; }
+
       - name: Check out upstream tag
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -222,12 +234,19 @@ jobs:
             ~/VoiceInk-Dependencies/whisper-commit.txt
           key: ${{ steps.whisper-cache.outputs.cache-primary-key }}
 
-      - name: Build DMG
+      - name: Build app
+        working-directory: src
+        run: scripts/free/build-dmg.sh app
+
+      - name: Sign app and build DMG
         working-directory: src
         env:
           OUTPUT_DIR: ${{ runner.temp }}/dmg
           DMG_SKIP_FINDER: "0"
-        run: scripts/free/build-dmg.sh
+          FREE_REQUIRE_SIGNING: "1"
+          FREE_SIGNING_P12_BASE64: ${{ secrets.FREE_SIGNING_P12_BASE64 }}
+          FREE_SIGNING_P12_PASSWORD: ${{ secrets.FREE_SIGNING_P12_PASSWORD }}
+        run: scripts/free/build-dmg.sh dmg
 
       - name: Create release
         env:
@@ -263,15 +282,15 @@ jobs:
 
           notes="$RUNNER_TEMP/notes.md"
           cat > "$notes" <<EOF
-          Unofficial free build of [VoiceInk]($UPSTREAM_WEB) $TAG for Apple Silicon Macs (arm64), ad-hoc signed, not notarized.
+          Unofficial free build of [VoiceInk]($UPSTREAM_WEB) $TAG for Apple Silicon Macs (arm64), self-signed, not notarized.
 
           **What's new:** see the [original release notes]($UPSTREAM_WEB/releases/tag/$TAG).
 
-          Неофициальная бесплатная сборка VoiceInk $TAG для Mac на Apple Silicon. Что нового — в заметках оригинала по ссылке выше.
+          macOS keeps the permissions you granted when you update between self-signed builds. If you downloaded your current version before December 30, 2026, you may have to grant them once more after this update: [README]($server#updates).
 
           ### Install
 
-          Download \`$dmg_name\`, drag VoiceInk to Applications, then run \`xattr -cr /Applications/VoiceInk.app\` once (or use **Open Anyway** in System Settings → Privacy & Security). Details: [README]($server#install) · [на русском]($server/blob/main/README.ru.md).
+          Download \`$dmg_name\`, drag VoiceInk to Applications, then run \`xattr -cr /Applications/VoiceInk.app\` once (or use **Open Anyway** in System Settings → Privacy & Security). Details: [README]($server#install).
 
           ### Checksum
 
