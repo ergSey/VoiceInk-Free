@@ -25,6 +25,9 @@
 #   8. Recording tail           the microphone stays open 300 ms after a dictation is stopped.
 #   9. Word replacements        also run on the AI enhancement result, except rules that would change replaced text.
 #  10. Russian cleanup          drops «э-э», drawn-out endings and restarts (scripts/free/FreeRussianCleanup.swift).
+#  11. Trailing period         "Remove Trailing Period" setting, off by default (scripts/free/FreeTrailingPeriod.swift).
+#  12. Command templates       press Cmd+V by key code, so that they also paste with a Russian keyboard layout;
+#                              "Remove Trailing Period and Paste" keeps the periods of all paragraphs but the last.
 #
 # Patches 8 and 9 use scripts/free/FreeDictationTweaks.swift.
 #
@@ -64,12 +67,18 @@ AI_ENHANCEMENT="VoiceInk/Features/Enhancement/Workflows/AIEnhancementService.swi
 WORD_REPLACEMENT="VoiceInk/Features/Dictionary/Workflows/WordReplacementService.swift"
 FILLER_WORDS="VoiceInk/Features/Enhancement/State/FillerWordManager.swift"
 OUTPUT_FILTER="VoiceInk/Features/Recording/Processing/TranscriptionOutputFilter.swift"
+CURSOR_PASTER="VoiceInk/Infrastructure/SystemIntegration/Paste/CursorPaster.swift"
+SETTINGS_VIEW="VoiceInk/Features/Settings/Views/SettingsView.swift"
+SEARCH_ANCHORS="VoiceInk/App/Navigation/Search/SearchHighlight.swift"
+APP_SEARCH="VoiceInk/App/Navigation/Search/AppSearch.swift"
+COMMAND_TEMPLATES="VoiceInk/Features/Modes/Models/CustomCommandTemplate.swift"
 # Onboarding files typed for FluidAudio (Parakeet) models, switched to transcribe.cpp (GigaAM) ones.
 ONBOARDING_MODEL_FILES=("$ONBOARDING_COORDINATOR" "$ONBOARDING_FLOW" "$ONBOARDING_VIEW"
     "$ONBOARDING_MODEL_SCREEN" "$ONBOARDING_SETUP_CARD" "$ONBOARDING_DOWNLOAD_CARD")
 PATCHED_FILES=("$INFO_PLIST" "$APP_DEFAULTS" "$LOCAL_XCCONFIG" "$UPDATER_VM" "$APP_ENTRY" "$ONBOARDING_STEPS"
     "$ONBOARDING_STEP_TEXTS" "$STARTER_MODES" "$MODEL_CATALOG" "${ONBOARDING_MODEL_FILES[@]}"
-    "$VOICEINK_ENGINE" "$AI_ENHANCEMENT" "$WORD_REPLACEMENT" "$FILLER_WORDS" "$OUTPUT_FILTER")
+    "$VOICEINK_ENGINE" "$AI_ENHANCEMENT" "$WORD_REPLACEMENT" "$FILLER_WORDS" "$OUTPUT_FILTER"
+    "$CURSOR_PASTER" "$SETTINGS_VIEW" "$SEARCH_ANCHORS" "$APP_SEARCH" "$COMMAND_TEMPLATES")
 TRANSCRIPTION_MODEL="gigaam-multilingual-v2"
 PRESET_SRC="scripts/free/FreeDefaultsPreset.swift"
 PRESET_DST="VoiceInk/App/Configuration/FreeDefaultsPreset.swift"
@@ -77,6 +86,7 @@ PRESET_DST="VoiceInk/App/Configuration/FreeDefaultsPreset.swift"
 ADDED_SOURCES=(
     "scripts/free/FreeDictationTweaks.swift|VoiceInk/Features/Recording/Workflows/FreeDictationTweaks.swift"
     "scripts/free/FreeRussianCleanup.swift|VoiceInk/Features/Recording/Processing/FreeRussianCleanup.swift"
+    "scripts/free/FreeTrailingPeriod.swift|VoiceInk/Infrastructure/SystemIntegration/Paste/FreeTrailingPeriod.swift"
 )
 PRESET_MARKER="VoiceInkFree.defaultsPresetPending"
 # Texts that only the patched onboarding has; verify looks for them in the binary.
@@ -85,12 +95,15 @@ REFINE_MARKER="Local AI enhancement for the Enhancement and Email modes."
 TAIL_MARKER="VoiceInkFree.recordingTailMilliseconds"
 # From the restart pattern in FreeRussianCleanup.swift.
 RUSSIAN_MARKER="хромосом"
+PERIOD_MARKER="VoiceInkFree.removeTrailingPeriod"
+# From the patched "Remove Trailing Period and Paste" template.
+TEMPLATE_MARKER="perl -CS -0777 -pe"
 
 log() { printf '[patch] %s\n' "$*"; }
 fail() { printf '[patch] error: %s\n' "$*" >&2; exit 1; }
 
 usage() {
-    sed -n '2,38p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
+    sed -n '2,41p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
     exit 2
 }
 
@@ -173,6 +186,8 @@ import SwiftUI/' \
     patch_recording
     patch_enhanced_replacements
     patch_russian_cleanup
+    patch_trailing_period
+    patch_command_templates
 }
 
 # Replaces the exact line $2 with $3 in file $1; fails unless it occurs exactly once.
@@ -312,6 +327,40 @@ patch_russian_cleanup() {
             guard removed[index] else {'
 }
 
+patch_trailing_period() {
+    log "pasting: Remove Trailing Period setting"
+    replace_line "$CURSOR_PASTER" \
+        '                text, sendKey: sendKey, requestedAt: requestedAt, requestNumber: requestNumber)' \
+        '                FreeTrailingPeriod.removedIfEnabled(from: text), // VoiceInk-Free
+                sendKey: sendKey, requestedAt: requestedAt, requestNumber: requestNumber)'
+    replace_line "$SETTINGS_VIEW" \
+        '                .searchAnchor(.smartPunctuation)' \
+        '                .searchAnchor(.smartPunctuation)
+
+                FreeTrailingPeriodToggle() // VoiceInk-Free
+                    .searchAnchor(.freeTrailingPeriod)'
+    replace_line "$SEARCH_ANCHORS" \
+        '    static let smartPunctuation = SearchAnchor("smartPunctuation")' \
+        '    static let smartPunctuation = SearchAnchor("smartPunctuation")
+    static let freeTrailingPeriod = SearchAnchor("freeTrailingPeriod") // VoiceInk-Free'
+    replace_line "$APP_SEARCH" \
+        '            Entry(String(localized: "Smart Punctuation"), pasting, .settings, "punctuation quotes dashes", anchor: .smartPunctuation),' \
+        '            Entry(String(localized: "Smart Punctuation"), pasting, .settings, "punctuation quotes dashes", anchor: .smartPunctuation),
+            Entry("Remove Trailing Period", pasting, .settings, "punctuation full stop dot end sentence", anchor: .freeTrailingPeriod), // VoiceInk-Free'
+}
+
+patch_command_templates() {
+    log "command templates: Cmd+V by key code"
+    # 9 is the key code that the default paste method uses.
+    local templates="$REPO_ROOT/$COMMAND_TEMPLATES"
+    [[ "$(grep -c '^                    keystroke "v" using command down$' "$templates")" == 3 ]] \
+        || fail "expected 3 paste keystrokes in $COMMAND_TEMPLATES (upstream changed?)"
+    sed -i '' 's/^                    keystroke "v" using command down$/                    key code 9 using command down/' "$templates"
+    replace_line "$COMMAND_TEMPLATES" \
+        "                printf \"%s\" \"\$VOICEINK_TRANSCRIPT\" | perl -CS -pe 's/(?<!\\\\.)\\\\.(\\\\s*)\$/\$1/' | pbcopy" \
+        "                printf \"%s\" \"\$VOICEINK_TRANSCRIPT\" | perl -CS -0777 -pe 's/(?<!\\\\.)\\\\.(\\\\s*)\\\\z/\$1/' | pbcopy"
+}
+
 restore_patches() {
     local backup_dir="$1" f
     [[ -e "$backup_dir/.complete" ]] || { log "nothing to restore in $backup_dir"; return 0; }
@@ -350,7 +399,7 @@ verify_app() {
     grep -aqF "$REFINE_MARKER" "$app/Contents/MacOS/VoiceInk" \
         || fail "Refine Mini card not found in the binary, onboarding download patch missing"
 
-    for value in "$TAIL_MARKER" "$RUSSIAN_MARKER"; do
+    for value in "$TAIL_MARKER" "$RUSSIAN_MARKER" "$PERIOD_MARKER" "$TEMPLATE_MARKER"; do
         # In a UTF-8 locale grep does not find Cyrillic text next to the NUL bytes of a binary.
         LC_ALL=C grep -aqF "$value" "$app/Contents/MacOS/VoiceInk" \
             || fail "'$value' not found in the binary, a dictation patch is missing"

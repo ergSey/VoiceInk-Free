@@ -49,6 +49,8 @@ The source code is the original. The changes are applied only at build time by [
 - Recording continues for 0.3 s after you stop it, so the last word is not cut off.
 - Word replacements also run on the text returned by AI enhancement.
 - Russian hesitations, drawn-out word endings and stutters are removed from the transcript.
+- **Remove Trailing Period** in Settings → Pasting pastes text without the period at the very end. Off by default.
+- Custom command templates that paste text also work with a Russian keyboard layout. Modes that already use a template keep the old command: pick the template again.
 
 **Defaults for a fresh install**
 

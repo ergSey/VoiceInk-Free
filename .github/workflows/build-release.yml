@@ -338,6 +338,8 @@ jobs:
           - Recording continues for 0.3 s after you stop it, so the last word is not cut off.
           - Word replacements also run on the text returned by AI enhancement.
           - Russian hesitations, drawn-out word endings and stutters are removed from the transcript.
+          - **Remove Trailing Period** in Settings → Pasting pastes text without the period at the very end. Off by default.
+          - Custom command templates that paste text also work with a Russian keyboard layout. Modes that already use a template keep the old command: pick the template again.
           - A fresh install uses GigaAM Multilingual and VoiceInk Refine Mini, Russian, and Left Option to record.
           - No license, no automatic updates, no iCloud dictionary sync, announcements off.
 
